@@ -1,0 +1,60 @@
+name: NSE Delayed Dashboard (GitHub Pages)
+
+on:
+  push:
+    branches: [ main, master ]
+  schedule:
+    # IST = UTC + 05:30 -> 09:35 to 16:15 IST on Mon-Fri
+    - cron: "5,35 4-9 * * 1-5"
+    - cron: "15,45 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore cached SQLite bars & dossier ledger
+        uses: actions/cache@v4
+        with:
+          path: trader/data
+          key: nse-data-${{ github.run_id }}
+          restore-keys: |
+            nse-data-
+
+      - name: Run delayed Yahoo NSE pipeline
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python -m nse_paper.github_pipeline --watchlist trader/nifty50.txt --config trader/config.json --check-holiday
+          else
+            python -m nse_paper.github_pipeline --watchlist trader/nifty50.txt --config trader/config.json
+          fi
+
+      - name: Export interactive static dashboard
+        run: python -m nse_paper.export_site --out dist
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

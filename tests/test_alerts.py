@@ -12,6 +12,20 @@ from contextlib import redirect_stdout, redirect_stderr
 from _load import load, ROOT, FIX
 
 alerts = load("trader-alerts", "alerts")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 QDIR = os.path.join(FIX, "trader-alerts")
 PLAN = os.path.join(FIX, "trader-budget", "plan-tsla.json")

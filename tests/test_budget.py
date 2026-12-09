@@ -8,6 +8,20 @@ from contextlib import redirect_stdout, redirect_stderr
 from _load import load, ROOT, FIX
 
 size = load("trader-budget", "size")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 CFG = os.path.join(ROOT, "trader-budget", "config.example.json")
 PLAN = os.path.join(FIX, "trader-budget", "plan-tsla.json")
@@ -22,7 +36,7 @@ CONTRACT_CFG = {
     "budget": 5000, "cash_buffer_pct": 10, "max_position_pct": 75, "max_order_usd": 4000, "min_order_usd": 5,
     "max_loss_per_trade_usd": 50, "max_daily_loss_usd": 150, "max_trades_per_day": 3, "max_orders_per_day": 10,
     "min_reward_risk": 1.0, "require_stop": True,
-    "no_entries_before": "09:45", "no_entries_after": "15:30", "flat_by": "15:55",
+    "no_entries_before": "09:30", "no_entries_after": "15:00", "flat_by": "15:15",
     "fractional": False, "broker": "alpaca", "paper": True, "blocked": [],
     "allow_options": False, "allow_margin": False, "allow_short": False, "pdt_guard": False,
     "sec_user_agent": "Your Name you@example.com",

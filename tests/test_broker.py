@@ -10,6 +10,20 @@ from _load import load, ROOT, FIX
 
 ticket = load("trader-broker", "ticket")
 check = load("trader-risk", "check")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 CFG_PATH = os.path.join(ROOT, "trader-budget", "config.example.json")
 ORDERS_PATH = os.path.join(FIX, "trader-risk", "orders-tsla.json")
@@ -109,7 +123,11 @@ class Flow(unittest.TestCase):
         self.orders = os.path.join(self.d, "orders.json")
         shutil.copy(ORDERS_PATH, self.orders)
         self.cfg = os.path.join(self.d, "config.json")
-        shutil.copy(CFG_PATH, self.cfg)
+        with open(CFG_PATH) as fh:
+            c = json.load(fh)
+        c.update({"no_entries_before": "09:45", "no_entries_after": "15:30", "flat_by": "15:55"})
+        with open(self.cfg, "w") as fh:
+            json.dump(c, fh)
         self.risk = os.path.join(self.d, "state", "risk.json")
         self.state = os.path.join(self.d, "state", "broker.json")
         self.pf = os.path.join(self.d, "portfolio.json")

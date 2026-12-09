@@ -10,6 +10,20 @@ from _load import load, ROOT, FIX
 
 check = load("trader-risk", "check")
 ticket = load("trader-broker", "ticket")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 CFG_PATH = os.path.join(ROOT, "trader-budget", "config.example.json")
 TSLA_PATH = os.path.join(FIX, "trader-risk", "orders-tsla.json")
@@ -32,6 +46,7 @@ def at(text):
 def cfg(**over):
     with open(CFG_PATH) as fh:
         c = json.load(fh)
+    c.update({"no_entries_before": "09:45", "no_entries_after": "15:30", "flat_by": "15:55"})
     c.update(over)
     return c
 

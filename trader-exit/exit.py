@@ -47,6 +47,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 
@@ -92,6 +93,50 @@ OPEN = datetime.time(9, 30)
 CLOSE = datetime.time(16, 0)
 EARLY = datetime.time(13, 0)
 
+NSE_HOLIDAYS = {
+    "2026-01-15": "Municipal Corporation Election - Maharashtra",
+    "2026-01-26": "Republic Day",
+    "2026-03-03": "Holi",
+    "2026-03-26": "Shri Ram Navami",
+    "2026-03-31": "Shri Mahavir Jayanti",
+    "2026-04-03": "Good Friday",
+    "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2026-05-01": "Maharashtra Day",
+    "2026-05-28": "Bakri Id",
+    "2026-06-26": "Muharram",
+    "2026-09-14": "Ganesh Chaturthi",
+    "2026-10-02": "Mahatma Gandhi Jayanti",
+    "2026-10-20": "Dussehra",
+    "2026-11-10": "Diwali-Balipratipada",
+    "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
+    "2026-12-25": "Christmas",
+}
+NSE_EARLY_CLOSE = {}
+NSE_OPEN = datetime.time(9, 15)
+NSE_CLOSE = datetime.time(15, 30)
+IST_OFFSET = datetime.timedelta(hours=5, minutes=30)
+
+
+def is_nyse(cfg=None):
+    m = (cfg or {}).get("market") or os.environ.get("TRADER_MARKET") or "NSE"
+    return str(m).strip().upper() in ("NYSE", "US")
+
+
+def default_settings(cfg=None):
+    return {"flat_by": "15:55" if is_nyse(cfg) else "15:15", "min_reward_risk": 1.0}
+
+
+def market_open():
+    return OPEN if is_nyse() else NSE_OPEN
+
+
+def market_close():
+    return CLOSE if is_nyse() else NSE_CLOSE
+
+
+def tz_label():
+    return "ET" if is_nyse() else "IST"
+
 
 class PlanError(Exception):
     pass
@@ -115,10 +160,14 @@ def eastern_offset(utc):
 
 
 def to_eastern(utc):
+    if not is_nyse():
+        return utc.replace(tzinfo=None) + IST_OFFSET
     return utc.replace(tzinfo=None) + datetime.timedelta(hours=eastern_offset(utc))
 
 
 def eastern_to_utc(local):
+    if not is_nyse():
+        return local - IST_OFFSET
     for off in (-4, -5):
         utc = local - datetime.timedelta(hours=off)
         if eastern_offset(utc) == off:
@@ -135,19 +184,22 @@ def utc_of(ts):
 
 
 def parse_now(text):
-    """--now -> naive UTC. A time without an offset is New York time."""
+    """--now -> naive UTC. A time without an offset is market time (IST, or ET in NYSE mode)."""
     if not text:
         return utc_now()
     t = text.strip()
-    if t.upper().endswith(" ET"):
-        t = t[:-3].strip()
+    for sfx in (" IST", " ET"):
+        if t.upper().endswith(sfx):
+            t = t[:-len(sfx)].strip()
+            break
     if re.match(r"^\d{1,2}:\d{2}$", t):
         t = "%s %s" % (to_eastern(utc_now()).date().isoformat(), t.zfill(5))
     t = t.replace("Z", "+00:00")
     try:
         dt = datetime.datetime.fromisoformat(t)
     except ValueError:
-        raise PlanError('--now wants a New York time like "2026-10-19 10:15" (or ...Z for UTC)')
+        place = "New York" if is_nyse() else "IST"
+        raise PlanError('--now wants a %s time like "2026-10-19 10:15" (or ...Z for UTC)' % place)
     if dt.tzinfo is None:
         return eastern_to_utc(dt)
     return (dt - dt.utcoffset()).replace(tzinfo=None)
@@ -156,7 +208,8 @@ def parse_now(text):
 def parse_hhmm(text, what):
     m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(text))
     if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
-        raise PlanError("%s wants a New York time like 15:55, not %r" % (what, text))
+        place = "New York" if is_nyse() else "IST"
+        raise PlanError("%s wants a %s time like 15:15, not %r" % (what, place, text))
     return datetime.time(int(m.group(1)), int(m.group(2)))
 
 
@@ -185,10 +238,14 @@ def ampm(t):
 
 
 def session(d):
-    """(open_time, close_time) in New York time, or None if closed all day."""
-    if d.weekday() >= 5 or d.isoformat() in NYSE_HOLIDAYS:
+    """(open_time, close_time) in market time, or None if closed all day."""
+    if is_nyse():
+        if d.weekday() >= 5 or d.isoformat() in NYSE_HOLIDAYS:
+            return None
+        return OPEN, (EARLY if d.isoformat() in NYSE_EARLY_CLOSE else CLOSE)
+    if d.weekday() >= 5 or d.isoformat() in NSE_HOLIDAYS:
         return None
-    return OPEN, (EARLY if d.isoformat() in NYSE_EARLY_CLOSE else CLOSE)
+    return NSE_OPEN, NSE_CLOSE
 
 
 # ---------------------------------------------------------------- money math (Decimal, to the cent)
@@ -390,8 +447,13 @@ def read_text(path):
         return fh.read()
 
 
+def yahoo_symbol(sym):
+    s = sym.upper()
+    return s if s.endswith((".NS", ".BO")) else s.replace(".", "-")
+
+
 def load_chart(sym, interval, day, offline=None):
-    ysym = sym.upper().replace(".", "-")
+    ysym = yahoo_symbol(sym)
     if offline:
         path = offline
         if os.path.isdir(offline):
@@ -409,7 +471,7 @@ def load_chart(sym, interval, day, offline=None):
         rng = "1d" if back <= 0 else "5d" if back <= 6 else "1mo" if back <= 28 else "60d"
         if interval == "1m" and back > 6:
             raise PlanError("Yahoo keeps 1-minute bars for about a week")
-        text = yahoo_get("/v8/finance/chart/%s?range=%s&interval=%s" % (ysym, rng, interval))
+        text = yahoo_get("/v8/finance/chart/%s?range=%s&interval=%s" % (urllib.parse.quote(ysym), rng, interval))
     try:
         data = json.loads(text)
         res = data["chart"]["result"]
@@ -493,18 +555,18 @@ def read_json(path, what):
 
 
 def read_config(path):
-    cfg = dict(DEFAULTS)
-    if path and os.path.exists(path):
-        doc = read_json(path, "config")
-        for k in DEFAULTS:
-            if doc.get(k) is not None:
-                cfg[k] = doc[k]
+    doc = read_json(path, "config") if path and os.path.exists(path) else {}
+    cfg = default_settings(doc)
+    for k in DEFAULTS:
+        if doc.get(k) is not None:
+            cfg[k] = doc[k]
     return cfg
 
 
 def resolve_flat_by(day, explicit, cfg, entry_time):
     """(HH:MM, note). The config's flat-by moves up with a 1:00 p.m. early close."""
-    t = parse_hhmm(explicit or cfg.get("flat_by") or DEFAULTS["flat_by"], "--flat-by" if explicit else "flat_by")
+    default_flat = default_settings(cfg)["flat_by"]
+    t = parse_hhmm(explicit or cfg.get("flat_by") or default_flat, "--flat-by" if explicit else "flat_by")
     note = ""
     s = session(day) if day else None
     if s:
@@ -513,11 +575,12 @@ def resolve_flat_by(day, explicit, cfg, entry_time):
         if at >= close_dt:
             if explicit:
                 raise PlanError("--flat-by %s is at or after the %s close on %s" % (hm(t), ampm(s[1]), day))
-            moved = at - (datetime.datetime.combine(day, CLOSE) - close_dt)
-            if moved.time() <= OPEN:
+            moved = at - (datetime.datetime.combine(day, market_close()) - close_dt)
+            if moved.time() <= market_open():
                 raise PlanError("flat_by %s in the config is at or after the close" % hm(t))
             t = moved.time()
-            note = "moved up for the 1:00 p.m. early close (%s)" % NYSE_EARLY_CLOSE.get(day.isoformat(), "")
+            early_map = NYSE_EARLY_CLOSE if is_nyse(cfg) else NSE_EARLY_CLOSE
+            note = "moved up for the 1:00 p.m. early close (%s)" % early_map.get(day.isoformat(), "")
     if entry_time and entry_time >= t:
         raise PlanError("the entry at %s is at or after your flat-by %s: there is no time left to hold it"
                         % (ampm(entry_time), hm(t)))
@@ -643,7 +706,7 @@ def describe(plan):
     out.append("  Target        %s  %s" % (money(plan["target"]), plan["target_label"]))
     out.append("  Risk a share  %s (%s%% of the entry)" % (money(plan["risk_per_share"]), pct))
     out.append("  Reward:risk   %s" % ratio(plan["reward_risk"]))
-    out.append("  Flat by       %s ET, win or lose: no overnight hold" % plan["flat_by"])
+    out.append("  Flat by       %s %s, win or lose: no overnight hold" % (plan["flat_by"], tz_label()))
     out.append("Set before the entry. If price hits the stop, you are out; never move it further away.")
     out.append(NOTE)
     return out

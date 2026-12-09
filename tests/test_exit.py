@@ -14,6 +14,20 @@ from _load import load, FIX, ROOT
 
 exitp = load("trader-exit", "exit")
 entry = load("trader-entry", "entry")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 TSLA = os.path.join(FIX, "trader-entry", "TSLA-2026-10-19-5m.json")
 

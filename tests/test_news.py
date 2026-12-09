@@ -9,6 +9,20 @@ from contextlib import redirect_stderr, redirect_stdout
 from _load import FIX, load
 
 news = load("trader-news", "news")
+_PREV_MARKET = None
+
+
+def setUpModule():
+    global _PREV_MARKET
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 DIR = os.path.join(FIX, "trader-news")
 NOW = "2026-10-14T00:00:00+00:00"
 

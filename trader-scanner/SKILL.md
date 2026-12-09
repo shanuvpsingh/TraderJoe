@@ -101,9 +101,12 @@ listed most traded first (price times volume).
 
 ## The opening-range breakout scan (during the session)
 
-The opening range is the first `--or-minutes` (15) of the session: the 9:30,
-9:35 and 9:40 five-minute bars. A hit is the first completed 5-minute bar
-to CLOSE above the range high, at that bar's close time.
+In Indian market mode (default, IST UTC+05:30), the NSE session runs 9:15 to 15:30 IST.
+The 15-minute opening range is the 9:15, 9:20 and 9:25 five-minute bars (completing at
+9:30 AM IST), and `.NS` / `.BO` symbols are kept intact (`RELIANCE.NS`, `M&M.NS`,
+`BAJAJ-AUTO.NS`). A hit is the first completed 5-minute bar to CLOSE above the range high.
+Use `--watchlist trader/nifty50.txt` or `--watchlist trader/banknifty.txt` to scan NSE lists.
+(Set `TRADER_MARKET=NYSE` or `"market": "NYSE"` for 9:30-16:00 ET US sessions.)
 
 1. Stage 1, every symbol: spark closes of today's 5-minute bars, 20 a
    request. A chart goes on only if a completed bar after the range closed at

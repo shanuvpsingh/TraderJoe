@@ -14,13 +14,28 @@ from contextlib import redirect_stdout, redirect_stderr
 from _load import load, FIX
 
 tm = load("trader-timemachine", "timemachine")
+_PREV_MARKET = None
 
 DIR = os.path.join(FIX, "trader-timemachine")
 TSLA = os.path.join(DIR, "TSLA-60d5m.json.gz")   # Yahoo v8 chart, range=60d interval=5m, fetched 2026-10-19 10:49 ET
 with gzip.open(TSLA, "rt", encoding="utf-8") as _fh:
     TEXT = _fh.read()
 NOW = "2026-10-19 10:50"
-NOW_UTC = tm.parse_now(NOW)
+NOW_UTC = None
+
+
+def setUpModule():
+    global _PREV_MARKET, NOW_UTC
+    _PREV_MARKET = os.environ.get("TRADER_MARKET")
+    os.environ["TRADER_MARKET"] = "NYSE"
+    NOW_UTC = tm.parse_now(NOW)
+
+
+def tearDownModule():
+    if _PREV_MARKET is None:
+        os.environ.pop("TRADER_MARKET", None)
+    else:
+        os.environ["TRADER_MARKET"] = _PREV_MARKET
 
 # the reel's plan, as trader-exit writes it (CONTRACT.md)
 PLAN = {"created_by": "trader-exit", "symbol": "TSLA", "side": "buy", "date": "2026-10-19", "setup": "orb",
@@ -49,8 +64,8 @@ def plan(**kw):
     return tm.normalize_plan(raw)
 
 
-def machine(p=None, text=TEXT, now=NOW_UTC, **kw):
-    return tm.time_machine(text, p or plan(), now, **kw)
+def machine(p=None, text=TEXT, now=None, **kw):
+    return tm.time_machine(text, p or plan(), NOW_UTC if now is None else now, **kw)
 
 
 def edited(fn):

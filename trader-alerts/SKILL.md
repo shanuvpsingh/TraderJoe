@@ -85,21 +85,13 @@ close, so "flat by close" at 15:55 rings at 12:55 on those days.
   `get_stock_snapshot`, IBKR `get_price_snapshot`) and write it into
   `trader/prices.json` as `{"as_of": "...Z", "prices": {"TSLA": 366.48}}`.
 
-## The NYSE clock
+## The NSE clock (IST)
 
-Regular session 9:30 a.m. to 4:00 p.m. New York time, closed on weekends and
-on these holidays, from nyse.com/markets/hours-calendars (read 2026-10-13):
-
-- 2026: Jan 1, Jan 19, Feb 16, Apr 3 (Good Friday), May 25, Jun 19, Jul 3
-  (Independence Day observed), Sep 7, Nov 26, Dec 25. Early close 1:00 p.m. on
-  Nov 27 and Dec 24.
-- 2027: Jan 1, Jan 18, Feb 15, Mar 26 (Good Friday), May 31, Jun 18
-  (Juneteenth observed), Jul 5 (Independence Day observed), Sep 6, Nov 25,
-  Dec 24 (Christmas observed). Early close 1:00 p.m. on Nov 26.
-
-Daylight saving time is worked out in the tool, so it needs no time zone
-files and ignores the computer's own zone. For any other year it says the
-holiday list is unknown.
+Regular session 9:15 a.m. to 3:30 p.m. IST (UTC+05:30, no DST), closed on weekends and
+on 2026 NSE equity holidays (nseindia.com): Jan 15, Jan 26, Mar 3, Mar 26, Mar 31,
+Apr 3, Apr 14, May 1, May 28, Jun 26, Sep 14, Oct 2, Oct 20, Nov 10, Nov 24, Dec 25.
+Default `flat_by` from a plan is 15:15 IST. Set `"market": "NYSE"` in `trader/config.json`
+(or `TRADER_MARKET=NYSE`) to switch back to New York (9:30 a.m. to 4:00 p.m. ET).
 
 ## Steps
 

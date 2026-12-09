@@ -49,6 +49,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -109,10 +110,24 @@ def eastern_offset(utc):
     return -4 if start <= naive < end else -5
 
 
+def is_nyse():
+    m = os.environ.get("TRADER_MARKET") or "NSE"
+    return str(m).strip().upper() in ("NYSE", "US")
+
+
+def tz_label():
+    return "ET" if is_nyse() else "IST"
+
+
+IST_OFFSET = _dt.timedelta(hours=5, minutes=30)
+
+
 def to_eastern(utc):
-    """Aware or naive UTC -> naive New York wall-clock time."""
+    """Aware or naive UTC -> naive market wall-clock time."""
     if utc.tzinfo is not None:
         utc = utc.astimezone(_dt.timezone.utc)
+    if not is_nyse():
+        return utc.replace(tzinfo=None) + IST_OFFSET
     return utc.replace(tzinfo=None) + _dt.timedelta(hours=eastern_offset(utc))
 
 
@@ -192,7 +207,8 @@ class Fetcher(object):
 
 
 def yahoo_symbol(ticker):
-    return ticker.upper().replace(".", "-")
+    s = ticker.upper()
+    return s if s.endswith((".NS", ".BO")) else s.replace(".", "-")
 
 
 def cik_map(fetcher, state):
@@ -310,13 +326,14 @@ def collect_moves(fetcher, watch, errors=None):
     out = []
     for t in sorted(watch):
         name = "chart-%s.json" % t
+        qt = urllib.parse.quote(yahoo_symbol(t))
         try:
             try:
-                data = fetcher.get(CHART % ("query2", yahoo_symbol(t)), name)
+                data = fetcher.get(CHART % ("query2", qt), name)
             except NewsError as exc:
                 if fetcher.offline or not re.search(r"HTTP (429|5\d\d)", str(exc)):
                     raise
-                data = fetcher.get(CHART % ("query1", yahoo_symbol(t)), name)
+                data = fetcher.get(CHART % ("query1", qt), name)
             out.append(parse_chart(data, t))
         except NewsError as exc:
             if not (fetcher.offline and "no file" in str(exc)):
@@ -328,7 +345,7 @@ def mention_patterns(watch):
     pats = {}
     for t, name in watch.items():
         alts = [r"\(%s\)" % re.escape(t), r"\$%s\b" % re.escape(t),
-                r"\b(?:NYSE|NASDAQ|Nasdaq)\s*:\s*%s\b" % re.escape(t)]
+                r"\b(?:NYSE|NASDAQ|Nasdaq|NSE|BSE)\s*:\s*%s\b" % re.escape(t)]
         if name and len(name) >= 4:
             alts.append(r"\b%s\b" % re.escape(name).replace(r"\ ", r"[\s-]"))
         pats[t] = re.compile("|".join(alts))
@@ -383,16 +400,17 @@ def collect(fetcher, watch, state, sec=True, forms=("8-K",), count=10, errors=No
     items = []
     for t in sorted(watch):
         try:
-            items += parse_rss(fetcher.get(YAHOO % yahoo_symbol(t), "yahoo-%s.xml" % t), t)
+            items += parse_rss(fetcher.get(YAHOO % urllib.parse.quote(yahoo_symbol(t)), "yahoo-%s.xml" % t), t)
         except NewsError as exc:
             errors.append("headlines for %s: %s" % (t, exc))
-    if sec:
+    us_watch = [t for t in sorted(watch) if not t.endswith((".NS", ".BO"))]
+    if sec and us_watch:
         try:
             ciks = cik_map(fetcher, state)
         except NewsError as exc:
             errors.append("SEC ticker list: %s" % exc)
             ciks = {}
-        for t in sorted(watch):
+        for t in us_watch:
             cik = ciks.get(t)
             if not cik:
                 if ciks:
@@ -437,9 +455,10 @@ def remember(items, state, now):
 
 def render_moves(moves, move_pct=MOVE_PCT):
     out = []
+    tz = tz_label()
     for m in moves:
         flag = "MOVING" if abs(m["pct"]) >= move_pct else ""
-        when = (" at %s ET" % to_eastern(m["time"]).strftime("%H:%M")) if m.get("time") else ""
+        when = (" at %s %s" % (to_eastern(m["time"]).strftime("%H:%M"), tz)) if m.get("time") else ""
         out.append("%-6s %s %+.2f%% vs yesterday's close %s%s  %s" % (
             m["ticker"], "{:,.2f}".format(m["price"]), m["pct"], "{:,.2f}".format(m["prev_close"]),
             when, flag))
@@ -447,13 +466,14 @@ def render_moves(moves, move_pct=MOVE_PCT):
 
 
 def render(items, errors, now, moves=None, move_pct=MOVE_PCT):
+    tz = tz_label()
     out = render_moves(moves or [], move_pct)
     if out:
         out.append("")
     if not items:
         out.append("Nothing new.")
     for it in items:
-        when = to_eastern(it["time"]).strftime("%Y-%m-%d %H:%M ET") if it["time"] else "time unknown"
+        when = to_eastern(it["time"]).strftime("%Y-%m-%d %H:%M " + tz) if it["time"] else "time unknown"
         mark = "!" if it.get("important") else " "
         who = ",".join(it["touches"]) or it["ticker"]
         out.append("%s %s  %-11s %-13s %s" % (mark, when, who, it["source"], it["title"]))
@@ -465,7 +485,7 @@ def render(items, errors, now, moves=None, move_pct=MOVE_PCT):
     for e in errors:
         out.append("note: %s" % e)
     out.append("Checked %s. Headlines are leads, not facts; open the story before acting. "
-               "Not financial advice." % to_eastern(now).strftime("%Y-%m-%d %H:%M ET"))
+               "Not financial advice." % to_eastern(now).strftime("%Y-%m-%d %H:%M " + tz))
     return "\n".join(out) + "\n"
 
 
